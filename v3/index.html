@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src blob:; media-src blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<link rel="icon" href="data:,">
+<title>Вход</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f6f4ee;color:#232322;font:1rem/1.45 system-ui,sans-serif}
+main{width:min(21rem,calc(100% - 3rem))}h1{font-size:1.65rem}input,button{display:block;width:100%;padding:.72rem;font:inherit;border:1px solid #888;border-radius:0}
+input{margin:.35rem 0 1rem}button{color:white;background:#30302e;cursor:pointer}p{min-height:1.5em}
+</style>
+<script defer src="./open.js?v=2"></script>
+</head>
+<body><main><h1>Вход</h1><form><label for="password">Пароль</label>
+<input type="password" id="password" required autocomplete="current-password">
+<button disabled>Открыть</button><p role="status" aria-live="polite"></p></form></main></body>
+</html>
