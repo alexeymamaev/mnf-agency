@@ -3,6 +3,7 @@
 function rangeTransport() {
   let url, total, full;
   let forceReload = false;
+  let fullOnly = false;
   const timeout = 12000;
 
   function useFull(state, start, length, progress) {
@@ -56,13 +57,14 @@ function rangeTransport() {
         credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
         cache: attempt || forceReload ? 'reload' : 'default', signal: abort.signal
       });
+      if (response.status === 200) fullOnly = true;
       if (response.status === 200 && !entire && response.headers.get('Content-Encoding')) {
         // Retry without Range so content negotiation and decoded offsets agree.
         throw Error('encoded range');
       }
       if (response.status === 200) {
         if (!full) {
-          const state = { bytes: new Uint8Array(total), used: 0, listeners: new Set() };
+          const state = { bytes: new Uint8Array(total), used: 0, listeners: new Set(), cancel: () => abort.abort() };
           full = state;
           handedOff = true;
           // The browser decodes HTTP gzip. Authenticated ranges refer to decoded bytes.
@@ -91,12 +93,14 @@ function rangeTransport() {
 
   self.onmessage = async ({ data }) => {
     if (data.init) {
+      forceReload = Boolean(data.fresh);
       url = data.url;
       total = data.size;
       return;
     }
     if (data.reset) {
       forceReload = true;
+      full?.cancel();
       full = null;
       return;
     }
@@ -115,7 +119,7 @@ function rangeTransport() {
     let entire = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const bytes = await read(start, length, progress, attempt, entire);
+        const bytes = await read(start, length, progress, attempt, entire || fullOnly);
         self.postMessage({ id, bytes }, [bytes.buffer]);
         return;
       } catch (error) {
@@ -140,14 +144,15 @@ function rangeTransport() {
   const encode = bytes => btoa(String.fromCharCode(...bytes));
   let storageName, metadata;
 
-  function channel() {
+  function channel(fresh) {
     const source = URL.createObjectURL(new Blob(['(' + rangeTransport.toString() + ')()'], { type: 'text/javascript' }));
     const worker = new Worker(source);
     const url = new URL('data.bin', base);
     url.searchParams.set('v', metadata.salt);
-    worker.postMessage({ init: true, url: url.href, size: metadata.size });
+    worker.postMessage({ init: true, url: url.href, size: metadata.size, fresh });
     const pending = new Map();
     let sequence = 0;
+    let closed = false;
     worker.onmessage = ({ data }) => {
       const request = pending.get(data.id);
       if (!request) return;
@@ -158,6 +163,7 @@ function rangeTransport() {
       } else request.progress?.(data);
     };
     function close() {
+      closed = true;
       worker.terminate();
       URL.revokeObjectURL(source);
       for (const req of pending.values()) req.reject(Error('closed'));
@@ -166,6 +172,7 @@ function rangeTransport() {
     worker.onerror = close;
     return {
       read(start, length, progress) {
+        if (closed) return Promise.reject(Error('closed'));
         return new Promise((resolve, reject) => {
           const id = ++sequence;
           pending.set(id, { resolve, reject, progress });
@@ -183,9 +190,9 @@ function rangeTransport() {
   async function unzip(bytes) {
     return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
-  async function show(rawKey) {
+  async function show(rawKey, fresh) {
     const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
-    const transport = channel();
+    const transport = channel(fresh);
     async function readBlock(id, start, length, compressed, progress) {
       const encrypted = await transport.read(start, length, progress);
       let bytes;
@@ -238,7 +245,7 @@ function rangeTransport() {
     await tryShow(rawKey);
   });
   async function tryShow(keyBytes) {
-    try { await show(keyBytes.slice()); keyBytes.fill(0); retryKey = undefined; } catch {
+    try { await show(keyBytes.slice(), keyBytes === retryKey); keyBytes.fill(0); retryKey = undefined; } catch {
       retryKey = keyBytes;
       input.required = false;
       input.disabled = true;
